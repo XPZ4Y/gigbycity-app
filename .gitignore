@@ -4,6 +4,8 @@
 !/build.gradle
 !/gradle.properties
 !/README.md
+!/assets/
+!/assets/**
 !/.github/
 !/.github/**
 !/app/

@@ -22,7 +22,7 @@ jobs:
   build_and_release:
     runs-on: ubuntu-latest
     env:
-      APP_VERSION_NAME: "1.0.0"
+      APP_VERSION_NAME: "1.1.0"
       APP_VERSION_CODE: ${{ github.run_number }}
       BACKEND_URL: ${{ vars.BACKEND_URL || secrets.BACKEND_URL }}
       RELEASE_REPO: ${{ vars.RELEASE_REPO || secrets.RELEASE_REPO || github.repository }}

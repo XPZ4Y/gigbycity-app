@@ -4,7 +4,7 @@ Purpose: Define Platinum and Crimson color resources for GigByCity.
 Light Mode values are the default palette.
 -->
 <resources>
-    <color name="ic_launcher_background">#FFFFFF</color>
+    <color name="ic_launcher_background">#E61919</color>
     <color name="gbc_accent">#E61919</color>
     <color name="gbc_accent_dim">#C41616</color>
     <color name="gbc_light_bg">#F2F2F4</color>

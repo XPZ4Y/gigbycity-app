@@ -1,24 +1,39 @@
-# GigByCity App
+# GigByCity
 
-Lean pure-Java Android client for `gigbycity-rust` supporting **Android 6.0+ (`minSdk 23`)**.
+[![Download for Android](assets/download-android.svg)](https://xpz4y.github.io/gigbycity-app/)
 
-## Features
-- Platinum & Crimson UI with **Light Mode default** and Dark Mode toggle.
-- Role-aware experience for **Fan (`user`)**, **Artist**, and **Organizer**.
-- Event feed with search, category pills, weekend strip, and ticket-stub cards.
-- Event detail view with ticket tiers, quantity 1–10, free join, Razorpay WebView checkout, rules, comments, and artist applications.
-- Canonical offline-cached **My Passes** wallet (`GET /api/tickets/my-tickets`) with ZXing QR codes (`<eventId>-<ticketId>`).
-- Organizer Console (`?mine=true&limit=100`), event create/edit/delete, redacted guest list, and camera/manual QR check-in scanner (`POST /api/events/checkin`).
-- Mobile-first GitHub Pages download site serving `gigbycity-latest.apk` and `meta.json`.
+GigByCity is a lightweight native Android app for discovering local events, carrying offline QR entry passes, and hosting gigs directly from your phone.
 
-## CI/CD & Signing
-All builds and unit tests run remotely in GitHub Actions (`.github/workflows/android-pages.yml`).
-Required GitHub Actions Secrets:
+## Purpose
+Replace slow, heavy web event platforms with one lean, fast Android client connected directly to the unified GigByCity Rust backend (`gigbycity-rust`).
+
+## Who Uses It
+- **Fans (`user`):** Discover upcoming gigs, filter by category or weekend, book free or paid passes (Razorpay checkout), post comments, and keep QR passes cached offline for venue entry.
+- **Artists (`artist`):** Browse events accepting line-up submissions and apply directly from the event page.
+- **Organizers (`organizer`):** Create and edit events (including cover image uploads up to 5 MB), inspect redacted guest lists, and verify tickets with camera or manual QR check-in.
+
+## Download & Compatibility
+- **Download Page:** https://xpz4y.github.io/gigbycity-app/
+- **Direct APK:** https://xpz4y.github.io/gigbycity-app/gigbycity-latest.apk
+- **Latest GitHub Release:** https://github.com/XPZ4Y/gigbycity-app/releases/latest
+- **Android Version:** **Android 6.0+ (API 23)**, signed with both **v1 (JAR)** and **v2** APK signature schemes.
+- **Theme:** Platinum & Crimson with **Light Mode default** and a Dark Mode toggle in Profile.
+
+## Technical Overview
+- Built with pure **Java** and **Gradle** (zero Kotlin/Compose/AndroidX bloat).
+- Single runtime dependency: `com.google.zxing:core:3.5.3` for QR code rendering and scanning.
+- Strict HTTPS-only networking (`usesCleartextTraffic="false"`).
+- Canonical ticket wallet backed only by `GET /api/tickets/my-tickets` with offline `SharedPreferences` caching.
+
+## Automated Builds & Signing
+All compilation, unit tests, backend `/health` verification, APK signing, GitHub Release publishing, and GitHub Pages deployments run in **GitHub Actions** (`.github/workflows/android-pages.yml`).
+
+Required repository **Secrets**:
 - `ANDROID_KEYSTORE_BASE64`
 - `ANDROID_KEYSTORE_PASSWORD`
 - `ANDROID_KEY_ALIAS`
 - `ANDROID_KEY_PASSWORD`
 
-Required GitHub Actions Variables:
-- `BACKEND_URL` (HTTPS URL without trailing slash)
-- `RELEASE_REPO` (optional override for public latest-release polling)
+Required repository **Variables**:
+- `BACKEND_URL` (HTTPS URL of `gigbycity-rust`, no trailing slash)
+- `RELEASE_REPO` *(optional, defaults to current repository)*
