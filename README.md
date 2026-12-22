@@ -20,8 +20,8 @@ Replace slow, heavy web event platforms with one lean, fast Android client conne
 - **Theme:** Platinum & Crimson with **Light Mode default** and a Dark Mode toggle in Profile.
 
 ## Technical Overview
-- Built with pure **Java** and **Gradle** (zero Kotlin/Compose/AndroidX bloat).
-- Single runtime dependency: `com.google.zxing:core:3.5.3` for QR code rendering and scanning.
+- Built with pure **Java** and **Gradle** (zero Kotlin or Compose bloat).
+- Minimal runtime dependencies: `com.google.zxing:core:3.5.3` (QR rendering/scanning) and `com.google.android.gms:play-services-auth:21.2.0` (Google Sign-In using `GET /api/auth/config` + `POST /api/auth/google`).
 - Strict HTTPS-only networking (`usesCleartextTraffic="false"`).
 - Canonical ticket wallet backed only by `GET /api/tickets/my-tickets` with offline `SharedPreferences` caching.
 

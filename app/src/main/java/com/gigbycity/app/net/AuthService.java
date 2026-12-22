@@ -38,6 +38,17 @@ public final class AuthService {
         }
     }
 
+    public static ApiResult loginGoogle(String idToken, String role) {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("token", idToken);
+            obj.put("role", role);
+            return ApiClient.postJson("/api/auth/google", obj.toString(), null);
+        } catch (Exception e) {
+            return new ApiResult(0, "", "Failed to encode Google login");
+        }
+    }
+
     public static ApiResult logout(String token) {
         return ApiClient.postJson("/api/auth/logout", "{}", token);
     }

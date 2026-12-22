@@ -1,5 +1,6 @@
 /*
-Purpose: Provide Login and Signup with role selection (Fan, Artist, Organizer).
+Purpose: Provide email login, signup, and Google Sign-In with role selection (Fan, Artist, Organizer).
+Fetches the Web OAuth client ID dynamically from GET /api/auth/config and verifies ID tokens via POST /api/auth/google.
 Classes: AuthActivity.
 */
 package com.gigbycity.app;
@@ -25,6 +26,15 @@ import com.gigbycity.app.net.JsonCodec;
 import com.gigbycity.app.store.SessionStore;
 import com.gigbycity.app.util.AppTheme;
 import com.gigbycity.app.util.UiHelper;
+import com.google.android.gms.auth.api.signin.GoogleSignIn;
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
+import com.google.android.gms.auth.api.signin.GoogleSignInClient;
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
+import com.google.android.gms.common.ConnectionResult;
+import com.google.android.gms.common.GoogleApiAvailability;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.tasks.OnCompleteListener;
+import com.google.android.gms.tasks.Task;
 
 import org.json.JSONObject;
 
@@ -32,6 +42,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class AuthActivity extends Activity {
+    private static final int REQ_GOOGLE_SIGNIN = 401;
+
     private SessionStore store;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private String role = "user";
@@ -44,6 +56,37 @@ public class AuthActivity extends Activity {
         super.onCreate(savedInstanceState);
         store = new SessionStore(this);
         render();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_GOOGLE_SIGNIN) {
+            return;
+        }
+        Task<GoogleSignInAccount> task = GoogleSignIn.getSignedInAccountFromIntent(data);
+        try {
+            GoogleSignInAccount account = task.getResult(ApiException.class);
+            String idToken = account != null ? account.getIdToken() : null;
+            if (idToken == null || idToken.trim().isEmpty()) {
+                busy = false;
+                errorText = "Google did not return an ID token.";
+                render();
+                return;
+            }
+            submitGoogleToken(idToken);
+        } catch (ApiException e) {
+            busy = false;
+            int code = e.getStatusCode();
+            if (code == 12501) {
+                errorText = "Google Sign-In cancelled.";
+            } else if (code == 10) {
+                errorText = "Google OAuth config mismatch (SHA-1 or package name).";
+            } else {
+                errorText = "Google Sign-In failed (code " + code + "). Use email and password.";
+            }
+            render();
+        }
     }
 
     @Override
@@ -136,9 +179,13 @@ public class AuthActivity extends Activity {
             }
         });
         root.addView(submit);
-        root.addView(UiHelper.spacer(this, 14));
+        root.addView(UiHelper.spacer(this, 12));
+
+        root.addView(buildGoogleButton(theme));
+        root.addView(UiHelper.spacer(this, 12));
 
         Button guest = UiHelper.actionButton(this, "Browse as Guest", theme.surface, theme.textSec);
+        guest.setEnabled(!busy);
         guest.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -149,6 +196,102 @@ public class AuthActivity extends Activity {
 
         scroll.addView(root);
         setContentView(scroll);
+    }
+
+    private View buildGoogleButton(AppTheme theme) {
+        LinearLayout btn = new LinearLayout(this);
+        btn.setOrientation(LinearLayout.HORIZONTAL);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackground(UiHelper.roundBorder(Color.WHITE, Color.parseColor("#D4D4D8"), UiHelper.dp(this, 1), UiHelper.dp(this, 12)));
+        btn.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 12), UiHelper.dp(this, 16), UiHelper.dp(this, 12));
+        btn.setAlpha(busy ? 0.6f : 1f);
+        btn.setEnabled(!busy);
+
+        ImageView gIcon = new ImageView(this);
+        gIcon.setImageResource(R.drawable.ic_google_g);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(UiHelper.dp(this, 20), UiHelper.dp(this, 20));
+        ip.rightMargin = UiHelper.dp(this, 10);
+        gIcon.setLayoutParams(ip);
+        btn.addView(gIcon);
+
+        btn.addView(UiHelper.label(this, "Sign in with Google", 14f, Color.parseColor("#18181B"), true));
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!busy) {
+                    startGoogleSignIn();
+                }
+            }
+        });
+        return btn;
+    }
+
+    private void startGoogleSignIn() {
+        int availability = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this);
+        if (availability != ConnectionResult.SUCCESS) {
+            errorText = "Google Play Services unavailable. Use email and password.";
+            render();
+            return;
+        }
+        busy = true;
+        errorText = "";
+        render();
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                final ApiResult res = AuthService.getConfig();
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!res.isOk()) {
+                            busy = false;
+                            errorText = res.messageOrDefault("Could not load Google Sign-In config.");
+                            render();
+                            return;
+                        }
+                        try {
+                            String clientId = new JSONObject(res.body).optString("googleClientId", "").trim();
+                            if (clientId.isEmpty()) {
+                                busy = false;
+                                errorText = "Google Client ID is not configured on backend.";
+                                render();
+                                return;
+                            }
+                            GoogleSignInOptions gso = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                                .requestEmail()
+                                .requestIdToken(clientId)
+                                .build();
+                            final GoogleSignInClient client = GoogleSignIn.getClient(AuthActivity.this, gso);
+                            client.signOut().addOnCompleteListener(AuthActivity.this, new OnCompleteListener<Void>() {
+                                @Override
+                                public void onComplete(Task<Void> ignored) {
+                                    startActivityForResult(client.getSignInIntent(), REQ_GOOGLE_SIGNIN);
+                                }
+                            });
+                        } catch (Exception e) {
+                            busy = false;
+                            errorText = "Invalid Google configuration response.";
+                            render();
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private void submitGoogleToken(final String idToken) {
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                final ApiResult res = AuthService.loginGoogle(idToken, role);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        handleAuthResponse(res, "Google Sign-In failed");
+                    }
+                });
+            }
+        });
     }
 
     private View roleButton(AppTheme theme, final String value, String label) {
@@ -201,30 +344,34 @@ public class AuthActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        busy = false;
-                        if (!res.isOk()) {
-                            errorText = res.messageOrDefault("Authentication failed");
-                            render();
-                            return;
-                        }
-                        try {
-                            JSONObject obj = new JSONObject(res.body);
-                            String token = obj.getString("token");
-                            UserProfile user = JsonCodec.parseUser(obj.getJSONObject("user"));
-                            store.saveToken(token);
-                            store.saveUser(user);
-                            Intent intent = new Intent(AuthActivity.this, MainActivity.class);
-                            intent.putExtra("tab", user.isOrganizer() ? "organizer" : "feed");
-                            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
-                            startActivity(intent);
-                            finish();
-                        } catch (Exception e) {
-                            errorText = "Invalid response from server.";
-                            render();
-                        }
+                        handleAuthResponse(res, "Authentication failed");
                     }
                 });
             }
         });
+    }
+
+    private void handleAuthResponse(ApiResult res, String fallbackError) {
+        busy = false;
+        if (!res.isOk()) {
+            errorText = res.messageOrDefault(fallbackError);
+            render();
+            return;
+        }
+        try {
+            JSONObject obj = new JSONObject(res.body);
+            String token = obj.getString("token");
+            UserProfile user = JsonCodec.parseUser(obj.getJSONObject("user"));
+            store.saveToken(token);
+            store.saveUser(user);
+            Intent intent = new Intent(AuthActivity.this, MainActivity.class);
+            intent.putExtra("tab", user.isOrganizer() ? "organizer" : "feed");
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            finish();
+        } catch (Exception e) {
+            errorText = "Invalid response from server.";
+            render();
+        }
     }
 }
