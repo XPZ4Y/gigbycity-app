@@ -1,0 +1,473 @@
+<!--
+Purpose: Provide the mobile-first GitHub Pages download frontend for the GigByCity Android APK.
+Loads bundled meta.json first and optionally refreshes from GitHub Releases on public repos.
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>GigByCity — Download for Android</title>
+<link rel="icon" href="./favicon.ico" />
+<link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32x32.png" />
+<link rel="icon" type="image/png" sizes="16x16" href="./icons/favicon-16x16.png" />
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  :root {
+    --bg: #F2F2F4;
+    --surface: #FFFFFF;
+    --sub: #F8F8FA;
+    --text: #18181B;
+    --sec: #52525B;
+    --muted: #71717A;
+    --border: rgba(0, 0, 0, 0.08);
+    --accent: #E61919;
+    --accent-dim: #C41616;
+    --accent-soft: rgba(230, 25, 25, 0.10);
+    --success: #10B981;
+  }
+
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  .wrap {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 20px 18px 56px;
+  }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 12px 16px;
+    margin-bottom: 24px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 800;
+    font-size: 18px;
+    letter-spacing: -0.02em;
+  }
+
+  .brand img {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    display: block;
+  }
+
+  .ver-pill {
+    font-family: Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--sec);
+    background: var(--sub);
+    border: 1px solid var(--border);
+    padding: 5px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .hero {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 24px;
+    align-items: center;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    padding: 26px 20px;
+    margin-bottom: 20px;
+  }
+
+  .eyebrow {
+    display: inline-block;
+    font-family: Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 5px 11px;
+    border-radius: 999px;
+    margin-bottom: 14px;
+  }
+
+  h1 {
+    font-size: 32px;
+    line-height: 1.08;
+    font-weight: 900;
+    letter-spacing: -0.03em;
+    margin-bottom: 12px;
+  }
+
+  .lead {
+    font-size: 16px;
+    color: var(--sec);
+    margin-bottom: 20px;
+    max-width: 46ch;
+  }
+
+  .dl-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 54px;
+    padding: 14px 24px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #FFFFFF;
+    text-decoration: none;
+    font-weight: 800;
+    font-size: 16px;
+    letter-spacing: -0.01em;
+    box-shadow: 0 12px 26px rgba(230, 25, 25, 0.28);
+  }
+
+  .dl-btn:hover, .dl-btn:active {
+    background: var(--accent-dim);
+  }
+
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .badge {
+    font-family: Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--sec);
+    background: var(--sub);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 9px;
+  }
+
+  .badge-ok {
+    color: #059669;
+    background: #ECFDF5;
+    border-color: rgba(16, 185, 129, 0.25);
+  }
+
+  .checksum {
+    margin-top: 14px;
+    padding: 11px 12px;
+    border-radius: 12px;
+    background: var(--sub);
+    border: 1px solid var(--border);
+    font-family: Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    color: var(--sec);
+    word-break: break-all;
+  }
+
+  .preview-card {
+    background: linear-gradient(135deg, #18181B, #E61919);
+    color: #FFFFFF;
+    border-radius: 22px;
+    padding: 20px;
+    max-width: 320px;
+    width: 100%;
+    margin: 0 auto;
+    box-shadow: 0 18px 40px rgba(24, 24, 27, 0.22);
+  }
+
+  .preview-inner {
+    background: #FFFFFF;
+    color: #18181B;
+    border-radius: 16px;
+    padding: 16px;
+    margin-top: 14px;
+  }
+
+  .preview-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 7px 0;
+    border-bottom: 1px dashed rgba(0, 0, 0, 0.12);
+  }
+
+  .preview-row:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+
+  .steps {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  .step {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 18px;
+  }
+
+  .step-num {
+    font-family: Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--accent);
+    margin-bottom: 5px;
+  }
+
+  .step h2 {
+    font-size: 16px;
+    font-weight: 800;
+    margin-bottom: 4px;
+  }
+
+  .step p {
+    font-size: 14px;
+    color: var(--sec);
+  }
+
+  .release-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 18px;
+    font-size: 14px;
+    color: var(--sec);
+  }
+
+  .release-box strong {
+    color: var(--text);
+  }
+
+  .release-link {
+    display: inline-block;
+    margin-top: 10px;
+    color: var(--accent);
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  @media (min-width: 768px) {
+    .wrap {
+      padding: 28px 28px 72px;
+    }
+    .hero {
+      grid-template-columns: 1.25fr 0.75fr;
+      padding: 44px 42px;
+    }
+    h1 {
+      font-size: 46px;
+    }
+    .dl-btn {
+      display: inline-flex;
+      width: auto;
+      padding: 15px 32px;
+    }
+    .steps {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+</style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="topbar">
+      <div class="brand">
+        <img src="./icons/icon-192.png" alt="GigByCity icon" />
+        <span>GigByCity</span>
+      </div>
+      <div class="ver-pill" id="versionPill">ANDROID · v1.0.0</div>
+    </div>
+
+    <section class="hero">
+      <div>
+        <div class="eyebrow">OFFICIAL ANDROID RELEASE</div>
+        <h1>Find your crowd.<br />Carry your passes.</h1>
+        <p class="lead">Discover local gigs, grab QR passes, keep tickets offline at the door, and manage events from one lean Android app.</p>
+
+        <a class="dl-btn" id="downloadBtn" href="./gigbycity-latest.apk" download="gigbycity-latest.apk">
+          <span>&#8595;</span>
+          <span id="downloadLabel">Download for Android (.apk)</span>
+        </a>
+
+        <div class="badges">
+          <span class="badge badge-ok">Android 6.0+ (API 23)</span>
+          <span class="badge" id="sizeBadge">APK Ready</span>
+          <span class="badge">Light &amp; Dark Mode</span>
+          <span class="badge">v1 + v2 Signed</span>
+        </div>
+
+        <div class="checksum" id="checksumBox">SHA-256: Loading release metadata...</div>
+      </div>
+
+      <div class="preview-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-family:Menlo,monospace;font-size:10px;font-weight:800;letter-spacing:0.08em;">GIGBYCITY APP</span>
+          <span style="font-family:Menlo,monospace;font-size:10px;opacity:0.85;">OFFLINE QR</span>
+        </div>
+        <div style="font-size:21px;font-weight:900;line-height:1.1;margin-top:10px;letter-spacing:-0.02em;">Platinum &amp; Crimson</div>
+        <div class="preview-inner">
+          <div class="preview-row"><span>Event Feed</span><span style="color:#E61919;">LIVE</span></div>
+          <div class="preview-row"><span>My Passes</span><span style="color:#10B981;">CACHED</span></div>
+          <div class="preview-row"><span>Artist Apply</span><span>OPEN</span></div>
+          <div class="preview-row"><span>Host Check-In</span><span>QR SCAN</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="steps">
+      <div class="step">
+        <div class="step-num">STEP 01</div>
+        <h2>Download the APK</h2>
+        <p>Tap Download for Android above to save the latest signed release package.</p>
+      </div>
+      <div class="step">
+        <div class="step-num">STEP 02</div>
+        <h2>Allow Install</h2>
+        <p>Open the downloaded APK and allow installs from your browser when Android asks.</p>
+      </div>
+      <div class="step">
+        <div class="step-num">STEP 03</div>
+        <h2>Sign In &amp; Go</h2>
+        <p>Join as Fan, Artist, or Organizer. Your passes stay cached offline for venue entry.</p>
+      </div>
+    </section>
+
+    <section class="release-box" id="releaseBox">
+      <strong>Release details:</strong> <span id="releaseMeta">Loading latest build information...</span>
+      <div id="releaseNotes" style="margin-top:6px;"></div>
+      <a class="release-link" id="releaseLink" href="#" style="display:none;" target="_blank" rel="noopener noreferrer">View GitHub Release &#8594;</a>
+    </section>
+  </main>
+
+<script>
+(function () {
+  var versionPill = document.getElementById("versionPill");
+  var downloadBtn = document.getElementById("downloadBtn");
+  var downloadLabel = document.getElementById("downloadLabel");
+  var sizeBadge = document.getElementById("sizeBadge");
+  var checksumBox = document.getElementById("checksumBox");
+  var releaseMeta = document.getElementById("releaseMeta");
+  var releaseNotes = document.getElementById("releaseNotes");
+  var releaseLink = document.getElementById("releaseLink");
+
+  function formatBytes(bytes) {
+    if (!bytes || bytes <= 0) {
+      return "APK Ready";
+    }
+    var mb = bytes / (1024 * 1024);
+    return mb.toFixed(2) + " MB";
+  }
+
+  function applyMeta(meta) {
+    var version = meta.version || "1.0.0";
+    versionPill.textContent = "ANDROID \u00B7 v" + version;
+    downloadLabel.textContent = "Download v" + version + " for Android (.apk)";
+    if (meta.downloadUrl) {
+      downloadBtn.href = meta.downloadUrl;
+    }
+    if (meta.sizeBytes) {
+      sizeBadge.textContent = formatBytes(meta.sizeBytes);
+    }
+    if (meta.sha256) {
+      checksumBox.textContent = "SHA-256: " + meta.sha256;
+    }
+    var built = meta.publishedAt ? "Built " + meta.publishedAt : "Latest CI build";
+    releaseMeta.textContent = "v" + version + " \u00B7 " + built;
+    if (meta.releaseUrl) {
+      releaseLink.href = meta.releaseUrl;
+      releaseLink.style.display = "inline-block";
+    }
+  }
+
+  function checkPublicLatestRelease(repoSlug, currentVersion) {
+    if (!repoSlug || repoSlug.indexOf("/") < 1) {
+      return;
+    }
+    fetch("https://api.github.com/repos/" + repoSlug + "/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+      .then(function (res) {
+        if (!res.ok) {
+          return null;
+        }
+        return res.json();
+      })
+      .then(function (rel) {
+        if (!rel || !rel.assets) {
+          return;
+        }
+        var apk = null;
+        for (var i = 0; i < rel.assets.length; i++) {
+          if (rel.assets[i].name && rel.assets[i].name.toLowerCase().endsWith(".apk")) {
+            apk = rel.assets[i];
+            break;
+          }
+        }
+        if (rel.tag_name) {
+          var cleanVer = rel.tag_name.replace(/^v/i, "");
+          versionPill.textContent = "ANDROID \u00B7 v" + cleanVer;
+          if (cleanVer !== currentVersion) {
+            downloadLabel.textContent = "Download v" + cleanVer + " for Android (.apk)";
+          }
+        }
+        if (apk && apk.browser_download_url) {
+          downloadBtn.href = apk.browser_download_url;
+          sizeBadge.textContent = formatBytes(apk.size);
+        }
+        if (rel.html_url) {
+          releaseLink.href = rel.html_url;
+          releaseLink.style.display = "inline-block";
+        }
+        if (rel.body) {
+          releaseNotes.textContent = rel.body.split("\n")[0];
+        }
+      })
+      .catch(function () {
+      });
+  }
+
+  fetch("./meta.json", { cache: "no-store" })
+    .then(function (res) {
+      if (!res.ok) {
+        throw new Error("meta missing");
+      }
+      return res.json();
+    })
+    .then(function (meta) {
+      applyMeta(meta);
+      checkPublicLatestRelease(meta.repo, meta.version);
+    })
+    .catch(function () {
+      checksumBox.textContent = "SHA-256: Available after release build.";
+      releaseMeta.textContent = "Direct download links to ./gigbycity-latest.apk.";
+    });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+/*
+!/.gitignore
+!/settings.gradle
+!/build.gradle
+!/gradle.properties
+!/README.md
+!/.github/
+!/.github/**
+!/app/
+!/app/build.gradle
+!/app/proguard-rules.pro
+!/app/src/
+!/app/src/**
+!/pages/
+!/pages/**

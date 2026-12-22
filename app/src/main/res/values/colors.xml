@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Purpose: Define Platinum and Crimson color resources for GigByCity.
+Light Mode values are the default palette.
+-->
+<resources>
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <color name="gbc_accent">#E61919</color>
+    <color name="gbc_accent_dim">#C41616</color>
+    <color name="gbc_light_bg">#F2F2F4</color>
+    <color name="gbc_light_card">#FFFFFF</color>
+    <color name="gbc_light_text">#18181B</color>
+    <color name="gbc_dark_bg">#09090B</color>
+    <color name="gbc_dark_card">#18181B</color>
+    <color name="gbc_dark_text">#F4F4F5</color>
+    <color name="gbc_success">#10B981</color>
+    <color name="gbc_warning">#F59E0B</color>
+</resources>

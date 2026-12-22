@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Purpose: Define application display strings for GigByCity.
+-->
+<resources>
+    <string name="app_name">GigByCity</string>
+</resources>

@@ -1,0 +1,22 @@
+/*
+Purpose: Configure Gradle repositories and included modules for gigbycity-app.
+Includes the app module.
+*/
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "gigbycity-app"
+include(":app")

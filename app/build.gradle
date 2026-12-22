@@ -1,0 +1,85 @@
+/*
+Purpose: Configure the Android Java application module, API 23 compatibility, signing, and minimal dependencies.
+Provides release signing with v1 and v2 schemes and injects BACKEND_URL into BuildConfig.
+*/
+plugins {
+    id("com.android.application")
+}
+
+def rawBackendUrl = (System.getenv("BACKEND_URL") ?: "https://example.invalid").trim()
+if (rawBackendUrl.endsWith("/")) {
+    rawBackendUrl = rawBackendUrl.substring(0, rawBackendUrl.length() - 1)
+}
+def escapedBackendUrl = rawBackendUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+
+def releaseVersionName = (System.getenv("APP_VERSION_NAME") ?: "1.0.0").trim()
+def releaseVersionCode = (System.getenv("APP_VERSION_CODE") ?: "1").toInteger()
+
+def ksPath = System.getenv("ANDROID_KEYSTORE_FILE")
+def ksPass = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+def keyAliasVal = System.getenv("ANDROID_KEY_ALIAS")
+def keyPassVal = System.getenv("ANDROID_KEY_PASSWORD")
+def hasReleaseSigning = ksPath && ksPass && keyAliasVal && keyPassVal && new File(ksPath).exists()
+
+android {
+    namespace "com.gigbycity.app"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.gigbycity.app"
+        minSdk 23
+        targetSdk 34
+        versionCode releaseVersionCode
+        versionName releaseVersionName
+        buildConfigField "String", "BACKEND_URL", "\"${escapedBackendUrl}\""
+        buildConfigField "String", "APP_VERSION", "\"${releaseVersionName}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(ksPath)
+                storePassword ksPass
+                keyAlias keyAliasVal
+                keyPassword keyPassVal
+                enableV1Signing true
+                enableV2Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+            shrinkResources false
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation "com.google.zxing:core:3.5.3"
+    testImplementation "junit:junit:4.13.2"
+}

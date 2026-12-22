@@ -1,0 +1,7 @@
+/*
+Purpose: Root Gradle build file declaring the Android Gradle plugin version.
+Provides shared plugin configuration for subprojects.
+*/
+plugins {
+    id("com.android.application") version "8.5.2" apply false
+}

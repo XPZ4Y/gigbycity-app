@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Purpose: Define the base Material Light NoActionBar theme for Android 6.0 and newer.
+-->
+<resources>
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/gbc_light_bg</item>
+        <item name="android:colorPrimary">@color/gbc_accent</item>
+        <item name="android:colorPrimaryDark">@color/gbc_light_bg</item>
+        <item name="android:colorAccent">@color/gbc_accent</item>
+        <item name="android:statusBarColor">@color/gbc_light_bg</item>
+    </style>
+</resources>
