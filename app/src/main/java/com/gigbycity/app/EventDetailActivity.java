@@ -89,8 +89,8 @@ public class EventDetailActivity extends Activity {
                     public void run() {
                         if (res.isOk()) {
                             event = JsonCodec.parseEventObject(res.body);
-                            if (event != null && !event.ticketTiers.isEmpty() && selectedTier < 0) {
-                                selectedTier = 0;
+                            if (event != null && selectedTier >= event.ticketTiers.size()) {
+                                selectedTier = -1;
                             }
                             render();
                         } else {
@@ -188,30 +188,10 @@ public class EventDetailActivity extends Activity {
             body.addView(UiHelper.spacer(this, 16));
             body.addView(UiHelper.monoLabel(this, "SELECT TIER", 10f, theme.textMuted, true));
             body.addView(UiHelper.spacer(this, 8));
+            body.addView(tierRow(theme, "General", event.price, -1));
             for (int i = 0; i < event.ticketTiers.size(); i++) {
-                final int idx = i;
                 TicketTier tier = event.ticketTiers.get(i);
-                boolean active = idx == selectedTier;
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setBackground(UiHelper.roundBorder(active ? theme.accentSoft : theme.surface, active ? theme.accent : theme.borderStrong, UiHelper.dp(this, active ? 2 : 1), UiHelper.dp(this, 12)));
-                row.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 12), UiHelper.dp(this, 14), UiHelper.dp(this, 12));
-                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                tp.bottomMargin = UiHelper.dp(this, 8);
-                row.setLayoutParams(tp);
-                TextView name = UiHelper.label(this, tier.name, 14f, theme.text, true);
-                name.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-                row.addView(name);
-                row.addView(UiHelper.monoLabel(this, Formatters.formatPrice(tier.price), 14f, theme.text, true));
-                row.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        selectedTier = idx;
-                        render();
-                    }
-                });
-                body.addView(row);
+                body.addView(tierRow(theme, tier.name, tier.price, i));
             }
         }
 
@@ -397,6 +377,30 @@ public class EventDetailActivity extends Activity {
             bar.addView(btn);
         }
         return bar;
+    }
+
+    private View tierRow(AppTheme theme, String tierName, double price, final int tierIdx) {
+        boolean active = tierIdx == selectedTier;
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(UiHelper.roundBorder(active ? theme.accentSoft : theme.surface, active ? theme.accent : theme.borderStrong, UiHelper.dp(this, active ? 2 : 1), UiHelper.dp(this, 12)));
+        row.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 12), UiHelper.dp(this, 14), UiHelper.dp(this, 12));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tp.bottomMargin = UiHelper.dp(this, 8);
+        row.setLayoutParams(tp);
+        TextView name = UiHelper.label(this, tierName, 14f, theme.text, true);
+        name.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(name);
+        row.addView(UiHelper.monoLabel(this, Formatters.formatPrice(price), 14f, price <= 0 ? theme.success : theme.text, true));
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                selectedTier = tierIdx;
+                render();
+            }
+        });
+        return row;
     }
 
     private double currentUnitPrice() {
