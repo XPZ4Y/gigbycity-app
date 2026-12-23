@@ -1,6 +1,5 @@
 /*
-Purpose: Host the main GigByCity application shell with floating dock navigation.
-Connects Feed, My Passes, Organizer Console, and Profile screens to the backend API.
+Purpose: Host the main GigByCity application shell with floating dock, pull-to-refresh, live search, and live pass countdowns.
 Classes: MainActivity.
 */
 package com.gigbycity.app;
@@ -11,6 +10,8 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -32,7 +33,9 @@ import com.gigbycity.app.ui.FeedViewBuilder;
 import com.gigbycity.app.ui.OrganizerViewBuilder;
 import com.gigbycity.app.ui.PassesViewBuilder;
 import com.gigbycity.app.ui.ProfileViewBuilder;
+import com.gigbycity.app.ui.PullRefreshLayout;
 import com.gigbycity.app.util.AppTheme;
+import com.gigbycity.app.util.Formatters;
 import com.gigbycity.app.util.UiHelper;
 
 import org.json.JSONObject;
@@ -52,9 +55,21 @@ public class MainActivity extends Activity {
 
     private SessionStore store;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final Handler tickerHandler = new Handler(Looper.getMainLooper());
+    private final Runnable tickerRunnable = new Runnable() {
+        @Override
+        public void run() {
+            updatePassCountdowns();
+            tickerHandler.postDelayed(this, 1000L);
+        }
+    };
+
     private FrameLayout rootFrame;
+    private PullRefreshLayout pullRefresh;
     private ScrollView scrollView;
     private LinearLayout dockHost;
+    private FeedViewBuilder.FeedHandle feedHandle;
+    private PassesViewBuilder.PassesHandle passesHandle;
 
     private String currentTab = TAB_FEED;
     private String selectedCategory = "ALL";
@@ -64,6 +79,9 @@ public class MainActivity extends Activity {
     private boolean eventsLoading = false;
     private boolean organizerLoading = false;
     private boolean passesOffline = false;
+    private boolean pullFeedPending = false;
+    private boolean pullPassesPending = false;
+    private boolean tickerRunning = false;
 
     private List<EventItem> feedEvents = new ArrayList<EventItem>();
     private List<EventItem> myEvents = new ArrayList<EventItem>();
@@ -78,7 +96,25 @@ public class MainActivity extends Activity {
         rootFrame = new FrameLayout(this);
         scrollView = new ScrollView(this);
         scrollView.setFillViewport(true);
-        rootFrame.addView(scrollView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        AppTheme theme = AppTheme.of(store.isDarkMode());
+        pullRefresh = new PullRefreshLayout(this, scrollView, theme);
+        pullRefresh.setOnRefreshListener(new PullRefreshLayout.OnRefreshListener() {
+            @Override
+            public void onRefresh() {
+                if (TAB_PASSES.equals(currentTab)) {
+                    pullPassesPending = true;
+                    refreshTickets();
+                } else if (TAB_FEED.equals(currentTab)) {
+                    pullFeedPending = true;
+                    loadFeedEvents(true);
+                    refreshTickets();
+                } else {
+                    pullRefresh.setRefreshing(false);
+                }
+            }
+        });
+        rootFrame.addView(pullRefresh, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         dockHost = new LinearLayout(this);
         dockHost.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -108,13 +144,65 @@ public class MainActivity extends Activity {
             if (TAB_ORGANIZER.equals(currentTab) && user != null && user.isOrganizer()) {
                 loadMyEvents();
             }
+            syncTickerState();
         }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        stopTicker();
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        stopTicker();
         executor.shutdownNow();
+    }
+
+    private void syncTickerState() {
+        if (TAB_PASSES.equals(currentTab) && passesHandle != null && !passesHandle.bindings.isEmpty()) {
+            startTicker();
+        } else {
+            stopTicker();
+        }
+    }
+
+    private void startTicker() {
+        if (tickerRunning) {
+            return;
+        }
+        tickerRunning = true;
+        tickerHandler.postDelayed(tickerRunnable, 1000L);
+    }
+
+    private void stopTicker() {
+        tickerRunning = false;
+        tickerHandler.removeCallbacks(tickerRunnable);
+    }
+
+    private void updatePassCountdowns() {
+        if (!TAB_PASSES.equals(currentTab) || passesHandle == null) {
+            stopTicker();
+            return;
+        }
+        long now = System.currentTimeMillis();
+        boolean expiredAny = false;
+        for (int i = 0; i < passesHandle.bindings.size(); i++) {
+            PassesViewBuilder.CountdownBinding b = passesHandle.bindings.get(i);
+            long[] cd = Formatters.countdownParts(b.ticket.eventDate, b.ticket.eventTime, now);
+            if (cd == null) {
+                expiredAny = true;
+                break;
+            }
+            for (int k = 0; k < 4; k++) {
+                b.digits[k].setText(Formatters.pad2(cd[k]));
+            }
+        }
+        if (expiredAny) {
+            renderCurrent();
+        }
     }
 
     private void syncInitialData() {
@@ -165,12 +253,18 @@ public class MainActivity extends Activity {
 
     private void loadFeedEvents(final boolean reset) {
         if (eventsLoading) {
+            if (pullFeedPending) {
+                pullFeedPending = false;
+                pullRefresh.setRefreshing(false);
+            }
             return;
         }
         eventsLoading = true;
         final int targetPage = reset ? 1 : feedPage + 1;
         final String token = store.getToken();
-        renderCurrent();
+        if (TAB_FEED.equals(currentTab) && feedHandle != null) {
+            updateFeedDynamicOnly();
+        }
         executor.execute(new Runnable() {
             @Override
             public void run() {
@@ -192,7 +286,15 @@ public class MainActivity extends Activity {
                         } else {
                             UiHelper.toast(MainActivity.this, res.messageOrDefault("Failed to load events"));
                         }
-                        renderCurrent();
+                        if (pullFeedPending) {
+                            pullFeedPending = false;
+                            pullRefresh.setRefreshing(false);
+                        }
+                        if (TAB_FEED.equals(currentTab) && feedHandle != null) {
+                            updateFeedDynamicOnly();
+                        } else {
+                            renderCurrent();
+                        }
                     }
                 });
             }
@@ -202,6 +304,10 @@ public class MainActivity extends Activity {
     private void refreshTickets() {
         final String token = store.getToken();
         if (token.isEmpty()) {
+            if (pullPassesPending) {
+                pullPassesPending = false;
+                pullRefresh.setRefreshing(false);
+            }
             return;
         }
         executor.execute(new Runnable() {
@@ -215,11 +321,20 @@ public class MainActivity extends Activity {
                             store.saveTicketsRaw(res.body);
                             myTickets = JsonCodec.parseTickets(res.body);
                             passesOffline = false;
-                            renderCurrent();
                         } else if (res.statusCode == 0 && store.hasCachedTickets()) {
                             myTickets = store.loadCachedTickets();
                             passesOffline = true;
+                        }
+                        if (pullPassesPending) {
+                            pullPassesPending = false;
+                            pullRefresh.setRefreshing(false);
+                        }
+                        AppTheme theme = AppTheme.of(store.isDarkMode());
+                        renderDock(theme, store.getUser());
+                        if (TAB_PASSES.equals(currentTab)) {
                             renderCurrent();
+                        } else if (TAB_FEED.equals(currentTab) && feedHandle != null) {
+                            updateFeedDynamicOnly();
                         }
                     }
                 });
@@ -254,10 +369,56 @@ public class MainActivity extends Activity {
         });
     }
 
+    private FeedViewBuilder.Listener feedListener() {
+        return new FeedViewBuilder.Listener() {
+            @Override
+            public void onOpenEvent(EventItem event) {
+                openEvent(event);
+            }
+
+            @Override
+            public void onCategorySelected(String category) {
+                selectedCategory = category;
+                updateFeedDynamicOnly();
+            }
+
+            @Override
+            public void onSearchChanged(String query) {
+                searchQuery = query;
+                updateFeedDynamicOnly();
+            }
+
+            @Override
+            public void onLoadMore() {
+                loadFeedEvents(false);
+            }
+
+            @Override
+            public void onOpenProfile() {
+                currentTab = TAB_PROFILE;
+                renderCurrent();
+            }
+        };
+    }
+
+    private void updateFeedDynamicOnly() {
+        if (feedHandle == null) {
+            return;
+        }
+        AppTheme theme = AppTheme.of(store.isDarkMode());
+        Set<String> joinedIds = new HashSet<String>();
+        for (int i = 0; i < myTickets.size(); i++) {
+            joinedIds.add(myTickets.get(i).eventId);
+        }
+        FeedViewBuilder.populateDynamic(this, feedHandle, theme, store.getUser(), feedEvents, joinedIds,
+            selectedCategory, searchQuery, eventsLoading, hasMoreEvents, feedListener());
+    }
+
     private void renderCurrent() {
         AppTheme theme = AppTheme.of(store.isDarkMode());
         rootFrame.setBackgroundColor(theme.bg);
         scrollView.setBackgroundColor(theme.bg);
+        pullRefresh.applyTheme(theme);
         getWindow().setStatusBarColor(theme.bg);
         UserProfile user = store.getUser();
 
@@ -265,9 +426,16 @@ public class MainActivity extends Activity {
             currentTab = TAB_FEED;
         }
 
+        boolean allowPull = TAB_FEED.equals(currentTab) || TAB_PASSES.equals(currentTab);
+        pullRefresh.setPullEnabled(allowPull);
+        pullRefresh.setIdleLabel(TAB_PASSES.equals(currentTab) ? "PULL TO REFRESH PASSES" : "PULL TO REFRESH");
+
+        feedHandle = null;
+        passesHandle = null;
         scrollView.removeAllViews();
+
         if (TAB_PASSES.equals(currentTab)) {
-            scrollView.addView(PassesViewBuilder.build(this, theme, store.isLoggedIn(), passesOffline, myTickets,
+            passesHandle = PassesViewBuilder.build(this, theme, store.isLoggedIn(), passesOffline, myTickets,
                 user != null ? user.name : "", new PassesViewBuilder.Listener() {
                     @Override
                     public void onDiscoverEvents() {
@@ -279,12 +447,8 @@ public class MainActivity extends Activity {
                     public void onLoginPrompt() {
                         openAuth();
                     }
-
-                    @Override
-                    public void onRefreshPasses() {
-                        refreshTickets();
-                    }
-                }));
+                });
+            scrollView.addView(passesHandle.root);
         } else if (TAB_ORGANIZER.equals(currentTab)) {
             scrollView.addView(OrganizerViewBuilder.build(this, theme, myEvents, organizerLoading, new OrganizerViewBuilder.Listener() {
                 @Override
@@ -350,44 +514,12 @@ public class MainActivity extends Activity {
             for (int i = 0; i < myTickets.size(); i++) {
                 joinedIds.add(myTickets.get(i).eventId);
             }
-            scrollView.addView(FeedViewBuilder.build(this, theme, user, feedEvents, joinedIds, selectedCategory, searchQuery,
-                eventsLoading, hasMoreEvents, new FeedViewBuilder.Listener() {
-                    @Override
-                    public void onOpenEvent(EventItem event) {
-                        openEvent(event);
-                    }
-
-                    @Override
-                    public void onCategorySelected(String category) {
-                        selectedCategory = category;
-                        renderCurrent();
-                    }
-
-                    @Override
-                    public void onSearchChanged(String query) {
-                        searchQuery = query;
-                        renderCurrent();
-                    }
-
-                    @Override
-                    public void onLoadMore() {
-                        loadFeedEvents(false);
-                    }
-
-                    @Override
-                    public void onOpenProfile() {
-                        currentTab = TAB_PROFILE;
-                        renderCurrent();
-                    }
-
-                    @Override
-                    public void onRefresh() {
-                        loadFeedEvents(true);
-                        refreshTickets();
-                    }
-                }));
+            feedHandle = FeedViewBuilder.buildShell(this, theme, user, feedEvents, joinedIds, selectedCategory,
+                searchQuery, eventsLoading, hasMoreEvents, feedListener());
+            scrollView.addView(feedHandle.root);
         }
         renderDock(theme, user);
+        syncTickerState();
     }
 
     private void renderDock(AppTheme theme, UserProfile user) {

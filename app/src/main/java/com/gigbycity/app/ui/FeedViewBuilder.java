@@ -1,12 +1,11 @@
 /*
-Purpose: Build the Platinum and Crimson event feed view with hero, search, categories, weekend strip, and ticket cards.
+Purpose: Build the Platinum and Crimson event feed with persistent full-width live search and updatable results.
 Classes: FeedViewBuilder.
 */
 package com.gigbycity.app.ui;
 
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -40,7 +39,22 @@ public final class FeedViewBuilder {
         void onSearchChanged(String query);
         void onLoadMore();
         void onOpenProfile();
-        void onRefresh();
+    }
+
+    public static final class FeedHandle {
+        public final View root;
+        public final LinearLayout categoryHost;
+        public final LinearLayout dynamicContainer;
+        public final EditText searchInput;
+        public final TextView clearButton;
+
+        FeedHandle(View root, LinearLayout categoryHost, LinearLayout dynamicContainer, EditText searchInput, TextView clearButton) {
+            this.root = root;
+            this.categoryHost = categoryHost;
+            this.dynamicContainer = dynamicContainer;
+            this.searchInput = searchInput;
+            this.clearButton = clearButton;
+        }
     }
 
     private static final String[] CATEGORIES = { "ALL", "GIG", "PARTY", "SHOW", "RUN", "RACE", "MEET", "STANDUP", "FREE" };
@@ -48,9 +62,9 @@ public final class FeedViewBuilder {
     private FeedViewBuilder() {
     }
 
-    public static View build(Context ctx, AppTheme theme, UserProfile user, List<EventItem> allEvents,
-                             Set<String> joinedIds, String selectedCategory, String query,
-                             boolean loading, boolean hasMore, final Listener listener) {
+    public static FeedHandle buildShell(Context ctx, AppTheme theme, UserProfile user, List<EventItem> allEvents,
+                                        Set<String> joinedIds, String selectedCategory, String query,
+                                        boolean loading, boolean hasMore, final Listener listener) {
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(theme.bg);
@@ -58,16 +72,90 @@ public final class FeedViewBuilder {
 
         root.addView(buildTopBar(ctx, theme, user, listener));
 
+        LinearLayout searchHost = new LinearLayout(ctx);
+        searchHost.setOrientation(LinearLayout.HORIZONTAL);
+        searchHost.setGravity(Gravity.CENTER_VERTICAL);
+        searchHost.setBackground(UiHelper.roundBorder(theme.surface, theme.borderStrong, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 14)));
+        searchHost.setPadding(UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 2), UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 2));
+        LinearLayout.LayoutParams shp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        shp.setMargins(UiHelper.dp(ctx, 16), 0, UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 10));
+        searchHost.setLayoutParams(shp);
+
+        final EditText search = new EditText(ctx);
+        search.setHint("Search events or locations...");
+        search.setHintTextColor(theme.textMuted);
+        search.setTextColor(theme.text);
+        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        search.setBackground(null);
+        search.setSingleLine(true);
+        search.setPadding(0, UiHelper.dp(ctx, 11), UiHelper.dp(ctx, 8), UiHelper.dp(ctx, 11));
+        search.setText(query);
+        search.setSelection(query.length());
+        search.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        searchHost.addView(search);
+
+        final TextView clearBtn = UiHelper.label(ctx, "\u00D7", 20f, theme.textMuted, true);
+        clearBtn.setGravity(Gravity.CENTER);
+        clearBtn.setPadding(UiHelper.dp(ctx, 8), UiHelper.dp(ctx, 4), UiHelper.dp(ctx, 6), UiHelper.dp(ctx, 4));
+        clearBtn.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
+        clearBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                search.setText("");
+                search.requestFocus();
+            }
+        });
+        searchHost.addView(clearBtn);
+
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                String value = s == null ? "" : s.toString();
+                clearBtn.setVisibility(value.isEmpty() ? View.GONE : View.VISIBLE);
+                listener.onSearchChanged(value);
+            }
+        });
+        root.addView(searchHost);
+
+        LinearLayout categoryHost = new LinearLayout(ctx);
+        categoryHost.setOrientation(LinearLayout.VERTICAL);
+        root.addView(categoryHost);
+
+        LinearLayout dynamicContainer = new LinearLayout(ctx);
+        dynamicContainer.setOrientation(LinearLayout.VERTICAL);
+        root.addView(dynamicContainer);
+
+        FeedHandle handle = new FeedHandle(root, categoryHost, dynamicContainer, search, clearBtn);
+        populateDynamic(ctx, handle, theme, user, allEvents, joinedIds, selectedCategory, query, loading, hasMore, listener);
+        return handle;
+    }
+
+    public static void populateDynamic(Context ctx, FeedHandle handle, AppTheme theme, UserProfile user,
+                                       List<EventItem> allEvents, Set<String> joinedIds, String selectedCategory,
+                                       String query, boolean loading, boolean hasMore, final Listener listener) {
+        handle.categoryHost.removeAllViews();
+        handle.categoryHost.addView(buildCategoryPills(ctx, theme, selectedCategory, listener));
+
+        LinearLayout container = handle.dynamicContainer;
+        container.removeAllViews();
+
         List<EventItem> filtered = filterEvents(allEvents, selectedCategory, query);
-        if (!allEvents.isEmpty() && query.trim().isEmpty() && "ALL".equals(selectedCategory)) {
-            root.addView(buildHero(ctx, theme, allEvents.get(0), listener));
+        boolean showHighlights = query.trim().isEmpty() && "ALL".equals(selectedCategory);
+
+        if (!allEvents.isEmpty() && showHighlights) {
+            container.addView(buildHero(ctx, theme, allEvents.get(0), listener));
         }
 
-        root.addView(buildSearchRow(ctx, theme, query, listener));
-        root.addView(buildCategoryPills(ctx, theme, selectedCategory, listener));
-
         long now = System.currentTimeMillis();
-        if (query.trim().isEmpty() && "ALL".equals(selectedCategory)) {
+        if (showHighlights) {
             List<EventItem> soon = new ArrayList<EventItem>();
             for (int i = 0; i < allEvents.size() && soon.size() < 8; i++) {
                 EventItem ev = allEvents.get(i);
@@ -76,35 +164,35 @@ public final class FeedViewBuilder {
                 }
             }
             if (!soon.isEmpty()) {
-                root.addView(buildSectionHeader(ctx, theme, "THIS WEEKEND", String.valueOf(soon.size()), true));
-                root.addView(buildWeekendStrip(ctx, theme, soon, listener));
+                container.addView(buildSectionHeader(ctx, theme, "THIS WEEKEND", String.valueOf(soon.size()), true));
+                container.addView(buildWeekendStrip(ctx, theme, soon, listener));
             }
         }
 
-        root.addView(buildSectionHeader(ctx, theme, "All Events", String.valueOf(filtered.size()), false));
+        container.addView(buildSectionHeader(ctx, theme, showHighlights ? "All Events" : "Search Results", String.valueOf(filtered.size()), false));
 
         if (loading && allEvents.isEmpty()) {
             TextView tv = UiHelper.label(ctx, "Loading upcoming gigs...", 14f, theme.textSec, false);
             tv.setGravity(Gravity.CENTER);
             tv.setPadding(0, UiHelper.dp(ctx, 40), 0, UiHelper.dp(ctx, 40));
-            root.addView(tv);
-            return root;
+            container.addView(tv);
+            return;
         }
 
         if (filtered.isEmpty()) {
             TextView tv = UiHelper.label(ctx, "No events match your filter.", 14f, theme.textSec, false);
             tv.setGravity(Gravity.CENTER);
             tv.setPadding(UiHelper.dp(ctx, 24), UiHelper.dp(ctx, 40), UiHelper.dp(ctx, 24), UiHelper.dp(ctx, 40));
-            root.addView(tv);
-            return root;
+            container.addView(tv);
+            return;
         }
 
         for (int i = 0; i < filtered.size(); i++) {
             EventItem ev = filtered.get(i);
-            root.addView(buildTicketCard(ctx, theme, ev, user, joinedIds.contains(ev.id), now, listener));
+            container.addView(buildTicketCard(ctx, theme, ev, user, joinedIds.contains(ev.id), now, listener));
         }
 
-        if (hasMore && query.trim().isEmpty() && "ALL".equals(selectedCategory)) {
+        if (hasMore && showHighlights) {
             Button more = UiHelper.actionButton(ctx, "Load More Events", theme.surface, theme.text);
             LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             mp.setMargins(UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 6), UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 16));
@@ -115,14 +203,13 @@ public final class FeedViewBuilder {
                     listener.onLoadMore();
                 }
             });
-            root.addView(more);
+            container.addView(more);
         } else {
             TextView end = UiHelper.monoLabel(ctx, "END OF SIGNAL", 11f, theme.textMuted, true);
             end.setGravity(Gravity.CENTER);
             end.setPadding(0, UiHelper.dp(ctx, 18), 0, UiHelper.dp(ctx, 18));
-            root.addView(end);
+            container.addView(end);
         }
-        return root;
     }
 
     private static View buildTopBar(Context ctx, AppTheme theme, UserProfile user, final Listener listener) {
@@ -207,8 +294,7 @@ public final class FeedViewBuilder {
         LinearLayout top = new LinearLayout(ctx);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView badge = UiHelper.pill(ctx, ev.category.toUpperCase(), Color.argb(75, 255, 255, 255), Color.WHITE);
-        top.addView(badge);
+        top.addView(UiHelper.pill(ctx, ev.category.toUpperCase(), Color.argb(75, 255, 255, 255), Color.WHITE));
         View gap = new View(ctx);
         gap.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
         top.addView(gap);
@@ -238,52 +324,10 @@ public final class FeedViewBuilder {
         return card;
     }
 
-    private static View buildSearchRow(Context ctx, AppTheme theme, String query, final Listener listener) {
-        LinearLayout row = new LinearLayout(ctx);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(UiHelper.dp(ctx, 16), 0, UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 10));
-
-        EditText search = UiHelper.inputField(ctx, "Search events or locations...", theme);
-        search.setText(query);
-        search.setSelection(query.length());
-        search.setSingleLine(true);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        sp.rightMargin = UiHelper.dp(ctx, 8);
-        search.setLayoutParams(sp);
-        search.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-            }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                listener.onSearchChanged(s == null ? "" : s.toString());
-            }
-        });
-        row.addView(search);
-
-        Button refresh = UiHelper.actionButton(ctx, "\u21BB", theme.text, theme.bg);
-        refresh.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(ctx, 44), UiHelper.dp(ctx, 44)));
-        refresh.setPadding(0, 0, 0, 0);
-        refresh.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                listener.onRefresh();
-            }
-        });
-        row.addView(refresh);
-        return row;
-    }
-
     private static View buildCategoryPills(Context ctx, AppTheme theme, String selected, final Listener listener) {
         HorizontalScrollView scroll = new HorizontalScrollView(ctx);
         scroll.setHorizontalScrollBarEnabled(false);
-        scroll.setPadding(UiHelper.dp(ctx, 16), 0, UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 10));
+        scroll.setPadding(UiHelper.dp(ctx, 16), 0, UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 12));
 
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);

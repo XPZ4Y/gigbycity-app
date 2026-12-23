@@ -23,6 +23,12 @@ public final class AppTheme {
     public final int successBg;
     public final int warning;
     public final int warningBg;
+    public final int expiredRedBg;
+    public final int expiredRedBorder;
+    public final int expiredRedText;
+    public final int expiredGreenBg;
+    public final int expiredGreenBorder;
+    public final int expiredGreenText;
     public final int dockBg;
 
     private AppTheme(boolean dark) {
@@ -43,6 +49,12 @@ public final class AppTheme {
             this.accentSoft = Color.argb(46, 230, 25, 25);
             this.successBg = Color.argb(38, 16, 185, 129);
             this.warningBg = Color.argb(36, 245, 158, 11);
+            this.expiredRedBg = Color.parseColor("#211616");
+            this.expiredRedBorder = Color.parseColor("#734D4D");
+            this.expiredRedText = Color.parseColor("#B58989");
+            this.expiredGreenBg = Color.parseColor("#141D19");
+            this.expiredGreenBorder = Color.parseColor("#4C7363");
+            this.expiredGreenText = Color.parseColor("#7FA896");
             this.dockBg = Color.argb(235, 24, 24, 27);
         } else {
             this.bg = Color.parseColor("#F2F2F4");
@@ -56,6 +68,12 @@ public final class AppTheme {
             this.accentSoft = Color.argb(26, 230, 25, 25);
             this.successBg = Color.parseColor("#ECFDF5");
             this.warningBg = Color.parseColor("#FFFBEB");
+            this.expiredRedBg = Color.parseColor("#F4ECEC");
+            this.expiredRedBorder = Color.parseColor("#B58B8B");
+            this.expiredRedText = Color.parseColor("#8A5A5A");
+            this.expiredGreenBg = Color.parseColor("#EEF4F1");
+            this.expiredGreenBorder = Color.parseColor("#7FA394");
+            this.expiredGreenText = Color.parseColor("#4F7867");
             this.dockBg = Color.argb(238, 255, 255, 255);
         }
     }
