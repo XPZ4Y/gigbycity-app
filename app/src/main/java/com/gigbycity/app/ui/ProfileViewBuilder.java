@@ -1,5 +1,5 @@
 /*
-Purpose: Build the Profile and Settings view with profile editing, theme toggle, and logout.
+Purpose: Build the Profile and Settings view with Saved Accounts switcher, profile editing, theme toggle, and logout.
 Classes: ProfileViewBuilder.
 */
 package com.gigbycity.app.ui;
@@ -15,22 +15,29 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 import com.gigbycity.app.config.AppConfig;
+import com.gigbycity.app.model.SavedAccount;
 import com.gigbycity.app.model.UserProfile;
+import com.gigbycity.app.store.SessionStore;
 import com.gigbycity.app.util.AppTheme;
 import com.gigbycity.app.util.UiHelper;
+
+import java.util.List;
 
 public final class ProfileViewBuilder {
     public interface Listener {
         void onSaveProfile(String name, String phone, String city);
         void onToggleDarkMode(boolean dark);
         void onLogout();
+        void onLogoutAll();
         void onLogin();
+        void onSelectAccount(SavedAccount account);
+        void onAddAccount();
     }
 
     private ProfileViewBuilder() {
     }
 
-    public static View build(Context ctx, AppTheme theme, UserProfile user, int cachedTickets, final Listener listener) {
+    public static View build(Context ctx, AppTheme theme, SessionStore store, UserProfile user, int cachedTickets, final Listener listener) {
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(theme.bg);
@@ -60,6 +67,43 @@ public final class ProfileViewBuilder {
         LinearLayout content = new LinearLayout(ctx);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 16), 0);
+
+        List<SavedAccount> accounts = store.getAccounts();
+        if (!accounts.isEmpty()) {
+            String activeId = store.getActiveAccountId();
+            LinearLayout acctCard = new LinearLayout(ctx);
+            acctCard.setOrientation(LinearLayout.VERTICAL);
+            acctCard.setBackground(UiHelper.roundBorder(theme.surface, theme.border, UiHelper.dp(ctx, 1), UiHelper.dp(ctx, 18)));
+            acctCard.setPadding(UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 16), UiHelper.dp(ctx, 16));
+            acctCard.addView(UiHelper.monoLabel(ctx, "SAVED ACCOUNTS (" + accounts.size() + " / " + SessionStore.MAX_ACCOUNTS + ")", 10f, theme.textMuted, true));
+            acctCard.addView(UiHelper.spacer(ctx, 10));
+
+            for (int i = 0; i < accounts.size(); i++) {
+                final SavedAccount account = accounts.get(i);
+                boolean active = account.userId.equals(activeId);
+                LinearLayout row = AccountSwitcherDialog.buildAccountRow(ctx, theme, account, active, store.countCachedTicketsFor(account.userId));
+                row.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        listener.onSelectAccount(account);
+                    }
+                });
+                acctCard.addView(row);
+            }
+
+            boolean canAdd = accounts.size() < SessionStore.MAX_ACCOUNTS;
+            Button addBtn = UiHelper.actionButton(ctx, canAdd ? "+ Add Another Account" : "Limit Reached (3 / 3)", canAdd ? theme.sub : theme.bg, canAdd ? theme.text : theme.textMuted);
+            addBtn.setEnabled(canAdd);
+            addBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    listener.onAddAccount();
+                }
+            });
+            acctCard.addView(addBtn);
+            content.addView(acctCard);
+            content.addView(UiHelper.spacer(ctx, 14));
+        }
 
         if (user != null) {
             LinearLayout form = new LinearLayout(ctx);
@@ -126,7 +170,8 @@ public final class ProfileViewBuilder {
 
         content.addView(UiHelper.spacer(ctx, 16));
         if (user != null) {
-            Button logout = UiHelper.actionButton(ctx, "Log Out", theme.accentSoft, theme.accent);
+            String firstName = user.name.isEmpty() ? "Account" : user.name.split(" ")[0];
+            Button logout = UiHelper.actionButton(ctx, "Log Out " + firstName + " Only", theme.accentSoft, theme.accent);
             logout.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -134,6 +179,18 @@ public final class ProfileViewBuilder {
                 }
             });
             content.addView(logout);
+
+            if (accounts.size() > 1) {
+                content.addView(UiHelper.spacer(ctx, 8));
+                Button logoutAll = UiHelper.actionButton(ctx, "Sign Out All " + accounts.size() + " Accounts", theme.surface, theme.textSec);
+                logoutAll.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        listener.onLogoutAll();
+                    }
+                });
+                content.addView(logoutAll);
+            }
         } else {
             Button login = UiHelper.actionButton(ctx, "Sign In / Create Account", theme.accent, Color.WHITE);
             login.setOnClickListener(new View.OnClickListener() {

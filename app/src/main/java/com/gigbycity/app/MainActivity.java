@@ -22,6 +22,7 @@ import android.widget.TextView;
 import com.gigbycity.app.config.AppConfig;
 import com.gigbycity.app.model.EventItem;
 import com.gigbycity.app.model.MyTicket;
+import com.gigbycity.app.model.SavedAccount;
 import com.gigbycity.app.model.UserProfile;
 import com.gigbycity.app.net.ApiResult;
 import com.gigbycity.app.net.AuthService;
@@ -29,6 +30,7 @@ import com.gigbycity.app.net.EventService;
 import com.gigbycity.app.net.JsonCodec;
 import com.gigbycity.app.net.TicketService;
 import com.gigbycity.app.store.SessionStore;
+import com.gigbycity.app.ui.AccountSwitcherDialog;
 import com.gigbycity.app.ui.FeedViewBuilder;
 import com.gigbycity.app.ui.OrganizerViewBuilder;
 import com.gigbycity.app.ui.PassesViewBuilder;
@@ -82,6 +84,7 @@ public class MainActivity extends Activity {
     private boolean pullFeedPending = false;
     private boolean pullPassesPending = false;
     private boolean tickerRunning = false;
+    private int sessionEpoch = 0;
 
     private List<EventItem> feedEvents = new ArrayList<EventItem>();
     private List<EventItem> myEvents = new ArrayList<EventItem>();
@@ -222,6 +225,7 @@ public class MainActivity extends Activity {
         if (token.isEmpty()) {
             return;
         }
+        final int epoch = sessionEpoch;
         executor.execute(new Runnable() {
             @Override
             public void run() {
@@ -229,6 +233,9 @@ public class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
+                        if (epoch != sessionEpoch) {
+                            return;
+                        }
                         if (res.isOk()) {
                             UserProfile user = JsonCodec.parseUserObject(res.body);
                             if (user != null) {
@@ -239,10 +246,10 @@ public class MainActivity extends Activity {
                                 renderCurrent();
                             }
                         } else if (res.isUnauthorized()) {
-                            store.clearSession();
-                            myTickets.clear();
-                            myEvents.clear();
-                            UiHelper.toast(MainActivity.this, "Session expired. Please sign in again.");
+                            UserProfile current = store.getUser();
+                            String label = current != null && !current.name.isEmpty() ? current.name : "account";
+                            store.markActiveExpired();
+                            UiHelper.toast(MainActivity.this, "Session expired for " + label + ". Tap RE-LOGIN.");
                             renderCurrent();
                         }
                     }
@@ -260,6 +267,7 @@ public class MainActivity extends Activity {
             return;
         }
         eventsLoading = true;
+        final int epoch = sessionEpoch;
         final int targetPage = reset ? 1 : feedPage + 1;
         final String token = store.getToken();
         if (TAB_FEED.equals(currentTab) && feedHandle != null) {
@@ -272,6 +280,9 @@ public class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
+                        if (epoch != sessionEpoch) {
+                            return;
+                        }
                         eventsLoading = false;
                         if (res.isOk()) {
                             List<EventItem> batch = JsonCodec.parseEvents(res.body);
@@ -310,6 +321,7 @@ public class MainActivity extends Activity {
             }
             return;
         }
+        final int epoch = sessionEpoch;
         executor.execute(new Runnable() {
             @Override
             public void run() {
@@ -317,6 +329,9 @@ public class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
+                        if (epoch != sessionEpoch) {
+                            return;
+                        }
                         if (res.isOk()) {
                             store.saveTicketsRaw(res.body);
                             myTickets = JsonCodec.parseTickets(res.body);
@@ -347,6 +362,7 @@ public class MainActivity extends Activity {
         if (token.isEmpty() || organizerLoading) {
             return;
         }
+        final int epoch = sessionEpoch;
         organizerLoading = true;
         renderCurrent();
         executor.execute(new Runnable() {
@@ -356,6 +372,9 @@ public class MainActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
+                        if (epoch != sessionEpoch) {
+                            return;
+                        }
                         organizerLoading = false;
                         if (res.isOk()) {
                             myEvents = JsonCodec.parseEvents(res.body);
@@ -395,8 +414,21 @@ public class MainActivity extends Activity {
 
             @Override
             public void onOpenProfile() {
-                currentTab = TAB_PROFILE;
-                renderCurrent();
+                if (store.getAccounts().isEmpty()) {
+                    openAuth();
+                } else {
+                    AccountSwitcherDialog.show(MainActivity.this, AppTheme.of(store.isDarkMode()), store, new AccountSwitcherDialog.Listener() {
+                        @Override
+                        public void onSelectAccount(SavedAccount account) {
+                            handleSelectAccount(account);
+                        }
+
+                        @Override
+                        public void onAddAccount() {
+                            openAddAccount("", "");
+                        }
+                    });
+                }
             }
         };
     }
@@ -487,7 +519,7 @@ public class MainActivity extends Activity {
                 }
             }));
         } else if (TAB_PROFILE.equals(currentTab)) {
-            scrollView.addView(ProfileViewBuilder.build(this, theme, user, myTickets.size(), new ProfileViewBuilder.Listener() {
+            scrollView.addView(ProfileViewBuilder.build(this, theme, store, user, myTickets.size(), new ProfileViewBuilder.Listener() {
                 @Override
                 public void onSaveProfile(String name, String phone, String city) {
                     saveProfile(name, phone, city);
@@ -505,8 +537,23 @@ public class MainActivity extends Activity {
                 }
 
                 @Override
+                public void onLogoutAll() {
+                    performLogoutAll();
+                }
+
+                @Override
                 public void onLogin() {
                     openAuth();
+                }
+
+                @Override
+                public void onSelectAccount(SavedAccount account) {
+                    handleSelectAccount(account);
+                }
+
+                @Override
+                public void onAddAccount() {
+                    openAddAccount("", "");
                 }
             }));
         } else {
@@ -581,6 +628,57 @@ public class MainActivity extends Activity {
         startActivity(new Intent(this, AuthActivity.class));
     }
 
+    private void openAddAccount(String prefillEmail, String prefillRole) {
+        if (prefillEmail.isEmpty() && !store.canAddMoreAccounts()) {
+            UiHelper.toast(this, "Maximum " + SessionStore.MAX_ACCOUNTS + " accounts saved. Log out one first.");
+            return;
+        }
+        Intent intent = new Intent(this, AuthActivity.class);
+        intent.putExtra("addAccount", true);
+        if (!prefillEmail.isEmpty()) {
+            intent.putExtra("prefillEmail", prefillEmail);
+        }
+        if (!prefillRole.isEmpty()) {
+            intent.putExtra("prefillRole", prefillRole);
+        }
+        startActivity(intent);
+    }
+
+    private void handleSelectAccount(SavedAccount account) {
+        if (account == null) {
+            return;
+        }
+        if (account.expired) {
+            String email = account.user != null ? account.user.email : "";
+            String role = account.user != null ? account.user.role : "user";
+            openAddAccount(email, role);
+            return;
+        }
+        if (account.userId.equals(store.getActiveAccountId())) {
+            return;
+        }
+        if (!store.switchTo(account.userId)) {
+            UiHelper.toast(this, "Could not switch account");
+            return;
+        }
+        sessionEpoch++;
+        eventsLoading = false;
+        organizerLoading = false;
+        feedEvents.clear();
+        myEvents.clear();
+        selectedCategory = "ALL";
+        searchQuery = "";
+        feedPage = 1;
+        hasMoreEvents = true;
+        passesOffline = false;
+        myTickets = store.loadCachedTickets();
+        UserProfile switched = store.getUser();
+        currentTab = (switched != null && switched.isOrganizer()) ? TAB_ORGANIZER : TAB_FEED;
+        UiHelper.toast(this, "Switched to " + (switched != null && !switched.name.isEmpty() ? switched.name : "account"));
+        renderCurrent();
+        syncInitialData();
+    }
+
     private void saveProfile(final String name, final String phone, final String city) {
         final String token = store.getToken();
         if (token.isEmpty()) {
@@ -617,16 +715,65 @@ public class MainActivity extends Activity {
         executor.execute(new Runnable() {
             @Override
             public void run() {
-                AuthService.logout(token);
+                if (!token.isEmpty()) {
+                    AuthService.logout(token);
+                }
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        store.clearSession();
+                        SavedAccount next = store.removeActiveAccount();
+                        sessionEpoch++;
+                        eventsLoading = false;
+                        organizerLoading = false;
+                        myEvents.clear();
+                        feedEvents.clear();
+                        selectedCategory = "ALL";
+                        searchQuery = "";
+                        myTickets = store.loadCachedTickets();
+                        passesOffline = false;
+                        if (next != null && !next.expired) {
+                            currentTab = (next.user != null && next.user.isOrganizer()) ? TAB_ORGANIZER : TAB_FEED;
+                            UiHelper.toast(MainActivity.this, "Switched to " + (next.user != null ? next.user.name : "next account"));
+                            renderCurrent();
+                            syncInitialData();
+                        } else {
+                            currentTab = TAB_FEED;
+                            UiHelper.toast(MainActivity.this, "Logged out");
+                            renderCurrent();
+                            loadFeedEvents(true);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private void performLogoutAll() {
+        final List<SavedAccount> all = store.getAccounts();
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                for (int i = 0; i < all.size(); i++) {
+                    if (!all.get(i).token.isEmpty()) {
+                        AuthService.logout(all.get(i).token);
+                    }
+                }
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        store.clearAllAccounts();
+                        sessionEpoch++;
+                        eventsLoading = false;
+                        organizerLoading = false;
                         myTickets.clear();
                         myEvents.clear();
+                        feedEvents.clear();
+                        selectedCategory = "ALL";
+                        searchQuery = "";
                         currentTab = TAB_FEED;
-                        UiHelper.toast(MainActivity.this, "Logged out");
+                        UiHelper.toast(MainActivity.this, "Signed out of all accounts");
                         renderCurrent();
+                        loadFeedEvents(true);
                     }
                 });
             }

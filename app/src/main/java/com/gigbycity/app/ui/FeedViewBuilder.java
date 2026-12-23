@@ -233,6 +233,20 @@ public final class FeedViewBuilder {
 
         String displayName = (user != null && !user.name.isEmpty()) ? user.name.split(" ")[0].toUpperCase() : "GUEST";
         String initial = displayName.substring(0, 1);
+        String chipTag = "EXPLORE";
+        int avatarBg = theme.text;
+        if (user != null) {
+            if (user.isOrganizer()) {
+                chipTag = "HOST \u25BE";
+                avatarBg = Color.parseColor("#E61919");
+            } else if (user.isArtist()) {
+                chipTag = "ARTIST \u25BE";
+                avatarBg = Color.parseColor("#A855F7");
+            } else {
+                chipTag = "FAN \u25BE";
+                avatarBg = Color.parseColor("#3B82F6");
+            }
+        }
         LinearLayout chip = new LinearLayout(ctx);
         chip.setOrientation(LinearLayout.HORIZONTAL);
         chip.setGravity(Gravity.CENTER_VERTICAL);
@@ -243,13 +257,13 @@ public final class FeedViewBuilder {
         nameCol.setOrientation(LinearLayout.VERTICAL);
         nameCol.setGravity(Gravity.END);
         nameCol.setPadding(0, 0, UiHelper.dp(ctx, 8), 0);
-        nameCol.addView(UiHelper.monoLabel(ctx, user != null ? Formatters.formatGreeting() : "EXPLORE", 8f, theme.textMuted, true));
+        nameCol.addView(UiHelper.monoLabel(ctx, chipTag, 8f, user != null ? avatarBg : theme.textMuted, true));
         nameCol.addView(UiHelper.label(ctx, displayName, 11f, theme.text, true));
         chip.addView(nameCol);
 
-        TextView avatar = UiHelper.label(ctx, initial, 12f, theme.bg, true);
+        TextView avatar = UiHelper.label(ctx, initial, 12f, user != null ? Color.WHITE : theme.bg, true);
         avatar.setGravity(Gravity.CENTER);
-        avatar.setBackground(UiHelper.roundBg(theme.text, UiHelper.dp(ctx, 999)));
+        avatar.setBackground(UiHelper.roundBg(avatarBg, UiHelper.dp(ctx, 999)));
         avatar.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(ctx, 28), UiHelper.dp(ctx, 28)));
         chip.addView(avatar);
 

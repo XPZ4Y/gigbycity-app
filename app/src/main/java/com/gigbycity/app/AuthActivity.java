@@ -47,6 +47,8 @@ public class AuthActivity extends Activity {
     private SessionStore store;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private String role = "user";
+    private String prefillEmail = "";
+    private boolean addAccountMode = false;
     private boolean signupMode = false;
     private boolean busy = false;
     private String errorText = "";
@@ -55,6 +57,15 @@ public class AuthActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         store = new SessionStore(this);
+        addAccountMode = getIntent().getBooleanExtra("addAccount", false);
+        String extraEmail = getIntent().getStringExtra("prefillEmail");
+        if (extraEmail != null) {
+            prefillEmail = extraEmail;
+        }
+        String extraRole = getIntent().getStringExtra("prefillRole");
+        if (extraRole != null && !extraRole.trim().isEmpty()) {
+            role = extraRole;
+        }
         render();
     }
 
@@ -110,19 +121,35 @@ public class AuthActivity extends Activity {
         LinearLayout brand = new LinearLayout(this);
         brand.setOrientation(LinearLayout.HORIZONTAL);
         brand.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.brand_logo);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(UiHelper.dp(this, 38), UiHelper.dp(this, 38));
-        lp.rightMargin = UiHelper.dp(this, 10);
-        logo.setLayoutParams(lp);
-        brand.addView(logo);
-        brand.addView(UiHelper.label(this, "GigByCity", 24f, theme.text, true));
+        if (addAccountMode) {
+            Button back = UiHelper.actionButton(this, "\u2190 Back", theme.surface, theme.text);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            bp.rightMargin = UiHelper.dp(this, 10);
+            back.setLayoutParams(bp);
+            back.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    finish();
+                }
+            });
+            brand.addView(back);
+        } else {
+            ImageView logo = new ImageView(this);
+            logo.setImageResource(R.drawable.brand_logo);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(UiHelper.dp(this, 38), UiHelper.dp(this, 38));
+            lp.rightMargin = UiHelper.dp(this, 10);
+            logo.setLayoutParams(lp);
+            brand.addView(logo);
+        }
+        brand.addView(UiHelper.label(this, addAccountMode ? "Add Account" : "GigByCity", 24f, theme.text, true));
         root.addView(brand);
 
-        TextView head = UiHelper.label(this, "Find your crowd.\nSign in to go out.", 28f, theme.text, true);
+        String headline = addAccountMode ? "Add another account\n(" + store.getAccounts().size() + " / " + SessionStore.MAX_ACCOUNTS + " saved)" : "Find your crowd.\nSign in to go out.";
+        TextView head = UiHelper.label(this, headline, 26f, theme.text, true);
         head.setPadding(0, UiHelper.dp(this, 22), 0, UiHelper.dp(this, 6));
         root.addView(head);
-        root.addView(UiHelper.label(this, "Choose Fan, Artist, or Organizer for new accounts.", 13f, theme.textSec, false));
+        String subtitle = addAccountMode ? "Existing signed-in accounts stay saved on this phone." : "Choose Fan, Artist, or Organizer for new accounts.";
+        root.addView(UiHelper.label(this, subtitle, 13f, theme.textSec, false));
 
         LinearLayout roles = new LinearLayout(this);
         roles.setOrientation(LinearLayout.HORIZONTAL);
@@ -154,6 +181,9 @@ public class AuthActivity extends Activity {
 
         final EditText emailEt = UiHelper.inputField(this, "Email Address", theme);
         emailEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        if (!prefillEmail.isEmpty()) {
+            emailEt.setText(prefillEmail);
+        }
         root.addView(emailEt);
         root.addView(UiHelper.spacer(this, 10));
 
@@ -362,8 +392,12 @@ public class AuthActivity extends Activity {
             JSONObject obj = new JSONObject(res.body);
             String token = obj.getString("token");
             UserProfile user = JsonCodec.parseUser(obj.getJSONObject("user"));
-            store.saveToken(token);
-            store.saveUser(user);
+            boolean saved = store.upsertAccount(token, user);
+            if (!saved) {
+                errorText = "Maximum " + SessionStore.MAX_ACCOUNTS + " accounts saved. Log out one account first.";
+                render();
+                return;
+            }
             Intent intent = new Intent(AuthActivity.this, MainActivity.class);
             intent.putExtra("tab", user.isOrganizer() ? "organizer" : "feed");
             intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
