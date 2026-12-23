@@ -83,6 +83,7 @@ public class MainActivity extends Activity {
     private boolean passesOffline = false;
     private boolean pullFeedPending = false;
     private boolean pullPassesPending = false;
+    private boolean pullOrganizerPending = false;
     private boolean tickerRunning = false;
     private int sessionEpoch = 0;
 
@@ -112,6 +113,9 @@ public class MainActivity extends Activity {
                     pullFeedPending = true;
                     loadFeedEvents(true);
                     refreshTickets();
+                } else if (TAB_ORGANIZER.equals(currentTab)) {
+                    pullOrganizerPending = true;
+                    loadMyEvents();
                 } else {
                     pullRefresh.setRefreshing(false);
                 }
@@ -360,11 +364,17 @@ public class MainActivity extends Activity {
     private void loadMyEvents() {
         final String token = store.getToken();
         if (token.isEmpty() || organizerLoading) {
+            if (pullOrganizerPending) {
+                pullOrganizerPending = false;
+                pullRefresh.setRefreshing(false);
+            }
             return;
         }
         final int epoch = sessionEpoch;
         organizerLoading = true;
-        renderCurrent();
+        if (!pullOrganizerPending) {
+            renderCurrent();
+        }
         executor.execute(new Runnable() {
             @Override
             public void run() {
@@ -376,6 +386,10 @@ public class MainActivity extends Activity {
                             return;
                         }
                         organizerLoading = false;
+                        if (pullOrganizerPending) {
+                            pullOrganizerPending = false;
+                            pullRefresh.setRefreshing(false);
+                        }
                         if (res.isOk()) {
                             myEvents = JsonCodec.parseEvents(res.body);
                         } else {
@@ -458,9 +472,15 @@ public class MainActivity extends Activity {
             currentTab = TAB_FEED;
         }
 
-        boolean allowPull = TAB_FEED.equals(currentTab) || TAB_PASSES.equals(currentTab);
+        boolean allowPull = TAB_FEED.equals(currentTab) || TAB_PASSES.equals(currentTab) || TAB_ORGANIZER.equals(currentTab);
         pullRefresh.setPullEnabled(allowPull);
-        pullRefresh.setIdleLabel(TAB_PASSES.equals(currentTab) ? "PULL TO REFRESH PASSES" : "PULL TO REFRESH");
+        if (TAB_PASSES.equals(currentTab)) {
+            pullRefresh.setIdleLabel("PULL TO REFRESH PASSES");
+        } else if (TAB_ORGANIZER.equals(currentTab)) {
+            pullRefresh.setIdleLabel("PULL TO REFRESH EVENTS");
+        } else {
+            pullRefresh.setIdleLabel("PULL TO REFRESH");
+        }
 
         feedHandle = null;
         passesHandle = null;
@@ -511,11 +531,6 @@ public class MainActivity extends Activity {
                 @Override
                 public void onOpenEvent(EventItem event) {
                     openEvent(event);
-                }
-
-                @Override
-                public void onRefresh() {
-                    loadMyEvents();
                 }
             }));
         } else if (TAB_PROFILE.equals(currentTab)) {

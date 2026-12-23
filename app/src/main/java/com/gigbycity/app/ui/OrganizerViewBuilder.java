@@ -27,7 +27,6 @@ public final class OrganizerViewBuilder {
         void onDeleteEvent(EventItem event);
         void onScanEvent(EventItem event);
         void onOpenEvent(EventItem event);
-        void onRefresh();
     }
 
     private OrganizerViewBuilder() {
@@ -66,16 +65,6 @@ public final class OrganizerViewBuilder {
         kpis.addView(kpiCard(ctx, theme, "Total Events", String.valueOf(myEvents.size()), theme.accent, true));
         kpis.addView(kpiCard(ctx, theme, "Attendees (All)", String.valueOf(totalAttendees), theme.text, false));
         root.addView(kpis);
-        root.addView(UiHelper.spacer(ctx, 12));
-
-        Button refresh = UiHelper.actionButton(ctx, "Refresh My Events", theme.surface, theme.text);
-        refresh.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                listener.onRefresh();
-            }
-        });
-        root.addView(refresh);
         root.addView(UiHelper.spacer(ctx, 16));
 
         if (loading && myEvents.isEmpty()) {

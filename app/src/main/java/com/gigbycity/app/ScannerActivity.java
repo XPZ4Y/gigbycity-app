@@ -1,5 +1,5 @@
 /*
-Purpose: Scan ticket QR codes using the camera and ZXing with manual ticketId fallback.
+Purpose: Scan ticket QR codes with continuous autofocus, tap-to-focus, torch toggle, centered crop, and manual fallback.
 Requests CAMERA runtime permission for Android 6.0 and newer.
 Classes: ScannerActivity.
 */
@@ -9,6 +9,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.hardware.Camera;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -27,7 +28,9 @@ import com.gigbycity.app.store.SessionStore;
 import com.gigbycity.app.util.AppTheme;
 import com.gigbycity.app.util.QrHelper;
 import com.gigbycity.app.util.UiHelper;
+import com.google.zxing.BarcodeFormat;
 import com.google.zxing.BinaryBitmap;
+import com.google.zxing.DecodeHintType;
 import com.google.zxing.MultiFormatReader;
 import com.google.zxing.PlanarYUVLuminanceSource;
 import com.google.zxing.Result;
@@ -35,12 +38,18 @@ import com.google.zxing.common.HybridBinarizer;
 
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 @SuppressWarnings("deprecation")
 public class ScannerActivity extends Activity implements SurfaceHolder.Callback, Camera.PreviewCallback {
     private static final int REQ_CAMERA = 101;
+    private static final long DECODE_COOLDOWN_MS = 450L;
 
     private SessionStore store;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -51,7 +60,12 @@ public class ScannerActivity extends Activity implements SurfaceHolder.Callback,
     private Camera camera;
     private SurfaceView surfaceView;
     private TextView statusBanner;
+    private Button torchBtn;
     private boolean checkingIn = false;
+    private boolean torchOn = false;
+    private boolean torchSupported = false;
+    private boolean autofocusBusy = false;
+    private String preferredContinuousFocus = null;
     private long lastDecodeAt = 0L;
 
     @Override
@@ -65,12 +79,23 @@ public class ScannerActivity extends Activity implements SurfaceHolder.Callback,
             return;
         }
 
+        Map<DecodeHintType, Object> hints = new EnumMap<DecodeHintType, Object>(DecodeHintType.class);
+        hints.put(DecodeHintType.POSSIBLE_FORMATS, Collections.singletonList(BarcodeFormat.QR_CODE));
+        hints.put(DecodeHintType.TRY_HARDER, Boolean.TRUE);
+        reader.setHints(hints);
+
         AppTheme theme = AppTheme.of(store.isDarkMode());
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
 
         surfaceView = new SurfaceView(this);
         surfaceView.getHolder().addCallback(this);
+        surfaceView.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                triggerTapFocus();
+            }
+        });
         root.addView(surfaceView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         View frame = new View(this);
@@ -90,8 +115,22 @@ public class ScannerActivity extends Activity implements SurfaceHolder.Callback,
             }
         });
         topBar.addView(back);
+
         TextView title = UiHelper.label(this, "  " + (eventTitle == null ? "Check-In" : eventTitle), 15f, Color.WHITE, true);
+        title.setSingleLine(true);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         topBar.addView(title);
+
+        torchBtn = UiHelper.actionButton(this, "Torch", Color.argb(170, 24, 24, 27), Color.WHITE);
+        torchBtn.setVisibility(View.GONE);
+        torchBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleTorch();
+            }
+        });
+        topBar.addView(torchBtn);
+
         root.addView(topBar, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
         LinearLayout bottom = new LinearLayout(this);
@@ -99,7 +138,7 @@ public class ScannerActivity extends Activity implements SurfaceHolder.Callback,
         bottom.setBackgroundColor(Color.argb(220, 9, 9, 11));
         bottom.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 14), UiHelper.dp(this, 16), UiHelper.dp(this, 20));
 
-        statusBanner = UiHelper.monoLabel(this, "ALIGN QR CODE IN FRAME", 12f, Color.WHITE, true);
+        statusBanner = UiHelper.monoLabel(this, "ALIGN QR IN FRAME \u00B7 TAP TO FOCUS", 11f, Color.WHITE, true);
         statusBanner.setGravity(Gravity.CENTER);
         statusBanner.setPadding(0, 0, 0, UiHelper.dp(this, 10));
         bottom.addView(statusBanner);
@@ -176,15 +215,134 @@ public class ScannerActivity extends Activity implements SurfaceHolder.Callback,
             stopCamera();
             camera = Camera.open();
             camera.setDisplayOrientation(90);
+            configureCameraParameters(camera);
             camera.setPreviewDisplay(holder);
             camera.setPreviewCallback(this);
             camera.startPreview();
+            if (torchBtn != null) {
+                torchBtn.setVisibility(torchSupported ? View.VISIBLE : View.GONE);
+                torchBtn.setText("Torch");
+            }
         } catch (Exception e) {
             statusBanner.setText("CAMERA UNAVAILABLE. USE MANUAL INPUT.");
         }
     }
 
+    private void configureCameraParameters(Camera cam) {
+        preferredContinuousFocus = null;
+        torchSupported = false;
+        torchOn = false;
+        try {
+            Camera.Parameters params = cam.getParameters();
+            Camera.Size best = choosePreviewSize(params.getSupportedPreviewSizes());
+            if (best != null) {
+                params.setPreviewSize(best.width, best.height);
+            }
+
+            List<String> focusModes = params.getSupportedFocusModes();
+            if (focusModes != null) {
+                if (focusModes.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO)) {
+                    preferredContinuousFocus = Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO;
+                    params.setFocusMode(preferredContinuousFocus);
+                } else if (focusModes.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE)) {
+                    preferredContinuousFocus = Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE;
+                    params.setFocusMode(preferredContinuousFocus);
+                } else if (focusModes.contains(Camera.Parameters.FOCUS_MODE_AUTO)) {
+                    params.setFocusMode(Camera.Parameters.FOCUS_MODE_AUTO);
+                }
+            }
+
+            List<Camera.Area> centerAreas = new ArrayList<Camera.Area>();
+            centerAreas.add(new Camera.Area(new Rect(-350, -350, 350, 350), 1000));
+            if (params.getMaxNumFocusAreas() > 0) {
+                params.setFocusAreas(centerAreas);
+            }
+            if (params.getMaxNumMeteringAreas() > 0) {
+                params.setMeteringAreas(centerAreas);
+            }
+
+            List<String> flashModes = params.getSupportedFlashModes();
+            torchSupported = flashModes != null && flashModes.contains(Camera.Parameters.FLASH_MODE_TORCH);
+
+            cam.setParameters(params);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private Camera.Size choosePreviewSize(List<Camera.Size> sizes) {
+        if (sizes == null || sizes.isEmpty()) {
+            return null;
+        }
+        int targetPixels = 1280 * 720;
+        Camera.Size best = sizes.get(0);
+        int bestDiff = Math.abs((best.width * best.height) - targetPixels);
+        for (int i = 1; i < sizes.size(); i++) {
+            Camera.Size s = sizes.get(i);
+            int diff = Math.abs((s.width * s.height) - targetPixels);
+            if (diff < bestDiff) {
+                best = s;
+                bestDiff = diff;
+            }
+        }
+        return best;
+    }
+
+    private void triggerTapFocus() {
+        if (camera == null || autofocusBusy) {
+            return;
+        }
+        try {
+            autofocusBusy = true;
+            Camera.Parameters params = camera.getParameters();
+            List<String> focusModes = params.getSupportedFocusModes();
+            if (focusModes != null && focusModes.contains(Camera.Parameters.FOCUS_MODE_AUTO)) {
+                params.setFocusMode(Camera.Parameters.FOCUS_MODE_AUTO);
+                camera.setParameters(params);
+            }
+            camera.cancelAutoFocus();
+            camera.autoFocus(new Camera.AutoFocusCallback() {
+                @Override
+                public void onAutoFocus(boolean success, Camera cam) {
+                    autofocusBusy = false;
+                    restoreContinuousFocus(cam);
+                }
+            });
+        } catch (Exception e) {
+            autofocusBusy = false;
+        }
+    }
+
+    private void restoreContinuousFocus(Camera cam) {
+        if (cam == null || preferredContinuousFocus == null) {
+            return;
+        }
+        try {
+            Camera.Parameters params = cam.getParameters();
+            params.setFocusMode(preferredContinuousFocus);
+            cam.setParameters(params);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void toggleTorch() {
+        if (camera == null || !torchSupported) {
+            return;
+        }
+        try {
+            Camera.Parameters params = camera.getParameters();
+            torchOn = !torchOn;
+            params.setFlashMode(torchOn ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
+            camera.setParameters(params);
+            torchBtn.setText(torchOn ? "Torch ON" : "Torch");
+            torchBtn.setBackground(UiHelper.roundBg(torchOn ? Color.parseColor("#E61919") : Color.argb(170, 24, 24, 27), UiHelper.dp(this, 12)));
+        } catch (Exception ignored) {
+            torchOn = false;
+        }
+    }
+
     private void stopCamera() {
+        autofocusBusy = false;
+        torchOn = false;
         if (camera != null) {
             try {
                 camera.setPreviewCallback(null);
@@ -198,12 +356,17 @@ public class ScannerActivity extends Activity implements SurfaceHolder.Callback,
 
     @Override
     public void onPreviewFrame(byte[] data, Camera cam) {
-        if (checkingIn || System.currentTimeMillis() - lastDecodeAt < 900L) {
+        if (checkingIn || System.currentTimeMillis() - lastDecodeAt < DECODE_COOLDOWN_MS) {
             return;
         }
         try {
             Camera.Size size = cam.getParameters().getPreviewSize();
-            PlanarYUVLuminanceSource source = new PlanarYUVLuminanceSource(data, size.width, size.height, 0, 0, size.width, size.height, false);
+            int w = size.width;
+            int h = size.height;
+            int cropSize = (int) (Math.min(w, h) * 0.70f);
+            int left = Math.max(0, (w - cropSize) / 2);
+            int top = Math.max(0, (h - cropSize) / 2);
+            PlanarYUVLuminanceSource source = new PlanarYUVLuminanceSource(data, w, h, left, top, cropSize, cropSize, false);
             BinaryBitmap bitmap = new BinaryBitmap(new HybridBinarizer(source));
             Result result = reader.decodeWithState(bitmap);
             reader.reset();

@@ -12,7 +12,7 @@ if (rawBackendUrl.endsWith("/")) {
 }
 def escapedBackendUrl = rawBackendUrl.replace("\\", "\\\\").replace("\"", "\\\"")
 
-def releaseVersionName = (System.getenv("APP_VERSION_NAME") ?: "1.4.0").trim()
+def releaseVersionName = (System.getenv("APP_VERSION_NAME") ?: "1.4.1").trim()
 def releaseVersionCode = (System.getenv("APP_VERSION_CODE") ?: "1").toInteger()
 
 def ksPath = System.getenv("ANDROID_KEYSTORE_FILE")
